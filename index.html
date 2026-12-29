@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="ru">
 <head>
@@ -8,40 +9,81 @@
 
 <style>
 *{box-sizing:border-box}
+
 body{
- margin:0;min-height:100vh;background:#101827;color:white;
- font-family:Arial,sans-serif;display:flex;
- align-items:center;justify-content:center;text-align:center
+ margin:0;
+ min-height:100vh;
+ background:#101827;
+ color:white;
+ font-family:Arial,sans-serif;
+ display:flex;
+ align-items:center;
+ justify-content:center;
+ text-align:center;
 }
-.container{width:90%;max-width:420px;padding:20px}
+
+.container{
+ width:90%;
+ max-width:420px;
+ padding:20px;
+}
+
 h1{font-size:27px}
-.subtitle{color:#aab6c8;line-height:1.5}
+
+.subtitle{
+ color:#aab6c8;
+ line-height:1.5;
+}
+
 .mic{
- width:150px;height:150px;border-radius:50%;border:0;
- background:#246bfd;color:white;font-size:65px;
- margin:35px auto;cursor:pointer
+ width:150px;
+ height:150px;
+ border-radius:50%;
+ border:0;
+ background:#246bfd;
+ color:white;
+ font-size:65px;
+ margin:35px auto;
+ cursor:pointer;
 }
+
 .mic.recording{background:#e53935}
+
 button.action{
- padding:14px 25px;border:0;border-radius:12px;
- margin:8px;font-size:16px;cursor:pointer
+ padding:14px 25px;
+ border:0;
+ border-radius:12px;
+ margin:8px;
+ font-size:16px;
+ cursor:pointer;
 }
+
 #stop{background:#e53935;color:white}
 #send{background:#20a36b;color:white}
-#status{min-height:45px;color:#b8c8df}
+
+#status{
+ min-height:45px;
+ color:#b8c8df;
+ line-height:1.5;
+}
+
 button:disabled{opacity:.45}
 </style>
 </head>
 
 <body>
+
 <div class="container">
+
 <h1>MEKHROJ TTS STUDIO</h1>
+
 <p class="subtitle">
 Запиши образец собственного голоса.
 Нажми на микрофон, чтобы начать.
 </p>
 
 <button class="mic" id="mic">🎤</button>
+
 <p id="status">Нажми на микрофон</p>
 
 <button class="action" id="stop" disabled>
@@ -53,19 +95,22 @@ button:disabled{opacity:.45}
 <button class="action" id="send" disabled>
 Отправить запись
 </button>
+
 </div>
 
 <script>
 const tg = window.Telegram.WebApp;
+
 tg.ready();
 tg.expand();
 
 const WORKER_URL =
 "https://mekhroj-voice.blog2027blog2027.workers.dev/";
 
-let recorder;
+let recorder = null;
 let chunks = [];
-let audioBlob;
+let audioBlob = null;
+let recordingStream = null;
 
 const mic = document.getElementById("mic");
 const stop = document.getElementById("stop");
@@ -73,49 +118,147 @@ const send = document.getElementById("send");
 const statusText = document.getElementById("status");
 
 mic.onclick = async () => {
+
+ if (recorder && recorder.state === "recording") {
+  return;
+ }
+
  try {
-  const stream = await navigator.mediaDevices.getUserMedia({
-   audio:true
-  });
+
+  if (!navigator.mediaDevices?.getUserMedia) {
+   throw new Error("Микрофон недоступен");
+  }
+
+  recordingStream =
+   await navigator.mediaDevices.getUserMedia({
+    audio: true
+   });
 
   chunks = [];
-  recorder = new MediaRecorder(stream);
+  audioBlob = null;
 
-  recorder.ondataavailable = e => {
-   if(e.data.size > 0) chunks.push(e.data);
+  const mimeType =
+   MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+    ? "audio/webm;codecs=opus"
+    : "audio/webm";
+
+  recorder = new MediaRecorder(
+   recordingStream,
+   { mimeType }
+  );
+
+  recorder.ondataavailable = event => {
+   if (event.data.size > 0) {
+    chunks.push(event.data);
+   }
   };
 
   recorder.onstop = () => {
-   audioBlob = new Blob(chunks,{type:recorder.mimeType});
+
+   audioBlob = new Blob(chunks, {
+    type: recorder.mimeType
+   });
+
+   recordingStream?.getTracks().forEach(track =>
+    track.stop()
+   );
+
+   mic.classList.remove("recording");
+   stop.disabled = true;
    send.disabled = false;
-   statusText.textContent = "Запись готова к отправке.";
-   stream.getTracks().forEach(t => t.stop());
+
+   statusText.textContent =
+    "Запись готова к отправке.";
+
   };
 
   recorder.start();
+
   mic.classList.add("recording");
   statusText.textContent = "Идёт запись...";
+
   stop.disabled = false;
   send.disabled = true;
 
- } catch(e) {
-  statusText.textContent = "Разреши доступ к микрофону.";
+ } catch (error) {
+
+  statusText.textContent =
+   "Не удалось включить микрофон. Проверь разрешение.";
+
  }
 };
 
 stop.onclick = () => {
- if(recorder && recorder.state === "recording") {
+
+ if (recorder && recorder.state === "recording") {
   recorder.stop();
-  mic.classList.remove("recording");
-  stop.disabled = true;
  }
+
 };
 
 send.onclick = async () => {
- statusText.textContent =
- "Отправка пока не подключена. Настраивается безопасная проверка Telegram.";
+
+ if (!audioBlob) {
+  statusText.textContent = "Сначала запиши голос.";
+  return;
+ }
+
+ if (!tg.initData) {
+  statusText.textContent =
+   "Открой приложение через Telegram.";
+  return;
+ }
+
+ if (audioBlob.size > 20 * 1024 * 1024) {
+  statusText.textContent =
+   "Запись превышает лимит 20 МБ.";
+  return;
+ }
+
  send.disabled = true;
+ statusText.textContent = "Отправляем запись...";
+
+ try {
+
+  const form = new FormData();
+
+  form.append("initData", tg.initData);
+
+  form.append(
+   "audio",
+   audioBlob,
+   "voice.webm"
+  );
+
+  const response = await fetch(WORKER_URL, {
+   method: "POST",
+   body: form
+  });
+
+  const result = await response.json();
+
+  if (!response.ok || !result.ok) {
+   throw new Error(
+    result.error || "Ошибка отправки"
+   );
+  }
+
+  statusText.textContent =
+   "Голос успешно сохранён!";
+
+  audioBlob = null;
+
+ } catch (error) {
+
+  statusText.textContent =
+   "Ошибка: " + error.message;
+
+  send.disabled = false;
+
+ }
+
 };
 </script>
+
 </body>
 </html>
