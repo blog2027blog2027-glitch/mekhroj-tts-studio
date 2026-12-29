@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MEKHROJ TTS STUDIO</title>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    min-height: 100vh;
+    background: #101827;
+    color: white;
+    font-family: Arial, sans-serif;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+}
+
+.container {
+    width: 90%;
+    max-width: 420px;
+}
+
+h1 {
+    font-size: 27px;
+}
+
+.subtitle {
+    color: #aab6c8;
+    line-height: 1.5;
+}
+
+.mic {
+    width: 150px;
+    height: 150px;
+    border-radius: 50%;
+    border: none;
+    background: #246bfd;
+    color: white;
+    font-size: 65px;
+    margin: 35px auto;
+    cursor: pointer;
+}
+
+.mic.recording {
+    background: #e53935;
+}
+
+#status {
+    min-height: 45px;
+    color: #b8c8df;
+}
+
+button.action {
+    padding: 14px 25px;
+    border: none;
+    border-radius: 12px;
+    margin: 8px;
+    font-size: 16px;
+    cursor: pointer;
+}
+
+#stop {
+    background: #e53935;
+    color: white;
+}
+
+#download {
+    background: #20a36b;
+    color: white;
+}
+</style>
+</head>
+
+<body>
+<div class="container">
+
+<h1>MEKHROJ TTS STUDIO</h1>
+
+<p class="subtitle">
+Запиши образец собственного голоса.
+Нажми на микрофон, чтобы начать.
+</p>
+
+<button class="mic" id="mic">🎤</button>
+
+<p id="status">Нажми на микрофон</p>
+
+<button class="action" id="stop" disabled>
+Остановить запись
+</button>
+
+<br>
+
+<button class="action" id="download" disabled>
+Скачать запись
+</button>
+
+</div>
+
+<script>
+let recorder;
+let chunks = [];
+let audioBlob;
+
+const mic = document.getElementById("mic");
+const stop = document.getElementById("stop");
+const download = document.getElementById("download");
+const statusText = document.getElementById("status");
+
+mic.onclick = async () => {
+    try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+            audio: true
+        });
+
+        chunks = [];
+
+        recorder = new MediaRecorder(stream);
+
+        recorder.ondataavailable = event => {
+            if (event.data.size > 0) {
+                chunks.push(event.data);
+            }
+        };
+
+        recorder.onstop = () => {
+            audioBlob = new Blob(chunks, {
+                type: recorder.mimeType
+            });
+
+            download.disabled = false;
+            statusText.textContent = "Запись готова!";
+            stream.getTracks().forEach(track => track.stop());
+        };
+
+        recorder.start();
+
+        mic.classList.add("recording");
+        statusText.textContent = "Идёт запись голоса...";
+        stop.disabled = false;
+        download.disabled = true;
+
+    } catch (error) {
+        statusText.textContent =
+            "Не удалось включить микрофон. Проверь разрешение.";
+    }
+};
+
+stop.onclick = () => {
+    if (recorder && recorder.state === "recording") {
+        recorder.stop();
+        mic.classList.remove("recording");
+        stop.disabled = true;
+    }
+};
+
+download.onclick = () => {
+    if (!audioBlob) return;
+
+    const url = URL.createObjectURL(audioBlob);
+    const link = document.createElement("a");
+
+    link.href = url;
+    link.download = "mekhroj_voice.webm";
+    link.click();
+
+    URL.revokeObjectURL(url);
+};
+</script>
+</body>
+</html>
